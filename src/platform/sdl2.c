@@ -681,6 +681,8 @@ static void ReadConfigFile(void)
             sPlatformSettings[PLATFORM_SETTING_SCREEN_MODE] = value != 0;
         else if (sscanf(line, "filter=%u", &value) == 1)
             sPlatformSettings[PLATFORM_SETTING_FILTER] = value != 0;
+        else if (sscanf(line, "confirmButton=%u", &value) == 1)
+            sPlatformSettings[PLATFORM_SETTING_CONFIRM_BUTTON] = value != 0;
     }
     fclose(configFile);
 }
@@ -702,6 +704,7 @@ static void StoreConfigFile(void)
     fprintf(configFile, "runButton=%u\n", sPlatformSettings[PLATFORM_SETTING_RUN_BUTTON]);
     fprintf(configFile, "screenMode=%u\n", sPlatformSettings[PLATFORM_SETTING_SCREEN_MODE]);
     fprintf(configFile, "filter=%u\n", sPlatformSettings[PLATFORM_SETTING_FILTER]);
+    fprintf(configFile, "confirmButton=%u\n", sPlatformSettings[PLATFORM_SETTING_CONFIRM_BUTTON]);
     fclose(configFile);
 }
 
@@ -1130,14 +1133,23 @@ static u16 controllerKeys;
 static u16 controllerAxisKeys;
 static Sint16 controllerAxisX;
 static Sint16 controllerAxisY;
+/* Physical buttons currently held (bit n = SDL controller button n). The GBA
+ * keys are derived from this when the game reads input, so changing the
+ * CONFIRM setting while a button is held can never leave a key stuck down. */
+static u32 controllerButtonsHeld;
 static u16 ControllerButtonMask(Uint8 button)
 {
+    /* CONFIRM = CROSS: Cross/Triangle are A, Circle/Square are B.
+     * CONFIRM = CIRCLE: the two pairs swap (Japanese layout). */
+    u16 confirm = sPlatformSettings[PLATFORM_SETTING_CONFIRM_BUTTON] ? B_BUTTON : A_BUTTON;
+    u16 cancel  = sPlatformSettings[PLATFORM_SETTING_CONFIRM_BUTTON] ? A_BUTTON : B_BUTTON;
+
     switch (button)
     {
-    case SDL_CONTROLLER_BUTTON_A:             return A_BUTTON;      /* Cross  */
-    case SDL_CONTROLLER_BUTTON_B:             return B_BUTTON;      /* Circle */
-    case SDL_CONTROLLER_BUTTON_X:             return B_BUTTON;      /* Square = B too */
-    case SDL_CONTROLLER_BUTTON_Y:             return A_BUTTON;      /* Triangle = A too */
+    case SDL_CONTROLLER_BUTTON_A:             return confirm;       /* Cross    */
+    case SDL_CONTROLLER_BUTTON_Y:             return confirm;       /* Triangle */
+    case SDL_CONTROLLER_BUTTON_B:             return cancel;        /* Circle   */
+    case SDL_CONTROLLER_BUTTON_X:             return cancel;        /* Square   */
     case SDL_CONTROLLER_BUTTON_BACK:          return SELECT_BUTTON;
     case SDL_CONTROLLER_BUTTON_START:         return START_BUTTON;
     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  return L_BUTTON;
@@ -1174,16 +1186,29 @@ void ProcessEvents(void)
                 SDL_GameControllerClose(androidController);
                 androidController = NULL;
                 controllerKeys = 0;
+#ifdef __vita__
+                controllerButtonsHeld = 0;
+#endif
                 controllerAxisKeys = 0;
                 controllerAxisX = 0;
                 controllerAxisY = 0;
             }
             break;
         case SDL_CONTROLLERBUTTONDOWN:
+#ifdef __vita__
+            if (event.cbutton.button < 32)
+                controllerButtonsHeld |= 1u << event.cbutton.button;
+#else
             controllerKeys |= ControllerButtonMask(event.cbutton.button);
+#endif
             break;
         case SDL_CONTROLLERBUTTONUP:
+#ifdef __vita__
+            if (event.cbutton.button < 32)
+                controllerButtonsHeld &= ~(1u << event.cbutton.button);
+#else
             controllerKeys &= ~ControllerButtonMask(event.cbutton.button);
+#endif
             break;
         case SDL_CONTROLLERAXISMOTION:
             if (event.caxis.axis == SDL_CONTROLLER_AXIS_LEFTX)
@@ -1346,7 +1371,18 @@ u16 Platform_GetKeyInput(void)
 #ifdef _WIN32
     u16 gamepadKeys = GetXInputKeys();
     return gamepadKeys | keyboardKeys;
-#elif defined(__ANDROID__) || defined(__vita__)
+#elif defined(__vita__)
+    u16 buttonKeys = 0;
+    u32 held = controllerButtonsHeld;
+    u8 button;
+
+    for (button = 0; held != 0; button++, held >>= 1)
+    {
+        if (held & 1)
+            buttonKeys |= ControllerButtonMask(button);
+    }
+    return keyboardKeys | buttonKeys | controllerAxisKeys;
+#elif defined(__ANDROID__)
     return keyboardKeys | controllerKeys | controllerAxisKeys;
 #endif
 

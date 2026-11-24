@@ -17,19 +17,20 @@ This port builds on [pokeemerald-multiplatform](https://github.com/gradenGnostic
 - Save data in `ux0:data/pokeemerald/`
 - A Vita page in **Options → DISPLAY**:
   - **RUN BUTTON**: R or L also runs (like B, once you have the Running Shoes)
+  - **CONFIRM**: CROSS (Cross confirms, Circle cancels) or CIRCLE (swapped, Japanese layout). The change takes effect immediately.
   - **SCREEN**: FULL (stretched) or ORIGINAL (3:2, pillarboxed)
   - **FILTER**: SHARP (nearest) or SMOOTH (linear)
   - **VOLUME**
 
 ### Controls
 
-| Vita | GBA |
-| --- | --- |
-| Cross / Triangle | A |
-| Circle / Square | B |
-| D-pad / left stick | D-pad |
-| L / R | L / R |
-| Start / Select | Start / Select |
+| Vita | GBA (CONFIRM = CROSS, default) | GBA (CONFIRM = CIRCLE) |
+| --- | --- | --- |
+| Cross / Triangle | A | B |
+| Circle / Square | B | A |
+| D-pad / left stick | D-pad | D-pad |
+| L / R | L / R | L / R |
+| Start / Select | Start / Select | Start / Select |
 
 ## Building
 
@@ -72,7 +73,7 @@ These steps were tested on Ubuntu 24.04. WSL2 on Windows should work as well.
 ## What changed for the Vita
 
 - **`src/platform/sdl2.c`**: a `__vita__` platform branch:
-  - SDL GameController input
+  - SDL GameController input. The held physical buttons are mapped to GBA keys when the game reads input, so switching CONFIRM while a button is held cannot leave a key stuck.
   - full-screen window and fixed save/config paths
   - CPU/GPU clock set to the maximum normal frequencies
   - an event-driven main loop. The render thread blocks on a semaphore instead of busy-waiting, and releases the game thread before waiting for vsync, so game logic and presentation overlap.

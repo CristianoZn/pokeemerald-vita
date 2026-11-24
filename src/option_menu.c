@@ -36,6 +36,7 @@
 /* Vita-only settings reuse task slots that the desktop-only options use */
 #define tScreenMode data[9]
 #define tFilter data[10]
+#define tConfirmButton data[11]
 
 #define OPTION_ROW_HEIGHT 14
 
@@ -76,6 +77,7 @@ enum
 #endif
 #ifdef __vita__
     DISPLAY_RUN_BUTTON,
+    DISPLAY_CONFIRM_BUTTON,
     DISPLAY_SCREEN_MODE,
     DISPLAY_FILTER,
 #else
@@ -124,6 +126,9 @@ EWRAM_DATA static bool8 sArrowPressed = FALSE;
 static const u8 sText_RunButton[] = _("RUN BUTTON");
 static const u8 sText_RunButtonR[] = _("R");
 static const u8 sText_RunButtonL[] = _("L");
+static const u8 sText_Confirm[] = _("CONFIRM");
+static const u8 sText_ConfirmCross[] = _("CROSS");
+static const u8 sText_ConfirmCircle[] = _("CIRCLE");
 static const u8 sText_Screen[] = _("SCREEN");
 static const u8 sText_ScreenFull[] = _("FULL");
 static const u8 sText_ScreenOriginal[] = _("ORIGINAL");
@@ -309,6 +314,7 @@ void CB2_InitOptionMenu(void)
 #ifdef __vita__
         gTasks[taskId].tScreenMode = Platform_GetSetting(PLATFORM_SETTING_SCREEN_MODE);
         gTasks[taskId].tFilter = Platform_GetSetting(PLATFORM_SETTING_FILTER);
+        gTasks[taskId].tConfirmButton = Platform_GetSetting(PLATFORM_SETTING_CONFIRM_BUTTON);
 #endif
 #else
         gTasks[taskId].tWindowScale = 4;
@@ -825,6 +831,8 @@ static void DrawDisplaySettings(u8 taskId)
 #ifdef __vita__
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, sText_RunButton, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
     DrawDisplaySettingChoice(row++, gTasks[taskId].tRunButton ? sText_RunButtonL : sText_RunButtonR);
+    AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, sText_Confirm, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
+    DrawDisplaySettingChoice(row++, gTasks[taskId].tConfirmButton ? sText_ConfirmCircle : sText_ConfirmCross);
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, sText_Screen, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
     DrawDisplaySettingChoice(row++, gTasks[taskId].tScreenMode ? sText_ScreenOriginal : sText_ScreenFull);
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, sText_Filter, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
@@ -886,6 +894,10 @@ static void ProcessDisplaySettingsInput(u8 taskId)
         case DISPLAY_RUN_BUTTON:
             gTasks[taskId].tRunButton ^= 1;
             Platform_SetSetting(PLATFORM_SETTING_RUN_BUTTON, gTasks[taskId].tRunButton);
+            break;
+        case DISPLAY_CONFIRM_BUTTON:
+            gTasks[taskId].tConfirmButton ^= 1;
+            Platform_SetSetting(PLATFORM_SETTING_CONFIRM_BUTTON, gTasks[taskId].tConfirmButton);
             break;
         case DISPLAY_SCREEN_MODE:
             gTasks[taskId].tScreenMode ^= 1;

@@ -1,162 +1,90 @@
-# pokeemerald-multiplatform
+# Pokémon Emerald for PS Vita
 
-> **PS Vita port:** this fork adds a native PlayStation Vita build. See **[docs/VITA.md](docs/VITA.md)** for features, build instructions and technical notes.
+**A native PlayStation Vita port of the Pokémon Emerald decompilation.** No emulator: the game's C code runs directly on the console at a steady 60 fps.
 
-Based on the existing pokeemerald PC/SDL port work by Kurausukun, NT_x86, Normmatt, camthesaxman and other contributors. This fork focuses on multiplatform support, Android, ROM-hack importing, and experimental 2.5D rendering.
+The game's C code is compiled for the Vita's ARM Cortex-A9 CPU with VitaSDK, and an SDL2 layer stands in for the GBA hardware: video, sound, input and save memory.
 
-The project runs the decompiled game code directly. It is not a bundled GBA emulator and does not include a commercial ROM.
+This port builds on [pokeemerald-multiplatform](https://github.com/gradenGnostic/pokeemerald-multiplatform), which in turn builds on the [pret/pokeemerald](https://github.com/pret/pokeemerald) decompilation and the PC/SDL2 port by Kurausukun, NT_x86, Normmatt, camthesaxman and others. The Vita-specific work is described below. The upstream project's own README (Windows, Linux, Android) is in [docs/MULTIPLATFORM.md](docs/MULTIPLATFORM.md).
 
-## Platform Status
+> **No ROM and no prebuilt `.vpk` are distributed here.** Like the decompilation it is based on, the repository contains the game's source code and the data extracted from it, but you build the package yourself.
 
-| Platform | Status | Output |
-| --- | --- | --- |
-| Windows | Working through the SDL2 backend | `pokeemerald.exe` |
-| Linux | Working native 32-bit SDL2 build | `pokeemerald` |
-| Android | Working experimental ARMv7 SDL2 build | `android/app/build/outputs/apk/debug/app-debug.apk` |
-| PS Vita | Native ARMv7 build, 60 fps on hardware (see [docs/VITA.md](docs/VITA.md)) | `pokeemerald.vpk` |
-| GBA ROM | Upstream target | `pokeemerald.gba` |
+## Features
 
-## Port Changes
+- Native ARMv7 build packaged as a `.vpk` with its own LiveArea bubble
+- Full-screen 960×544 output, plus an optional original 3:2 mode
+- Native 48 kHz audio: the mixer produces 800 samples per frame, so nothing is resampled at runtime
+- A steady 60 fps on stock hardware. Measured on device: about 9.3 ms of rendering and 1.4 ms of VBlank/audio per 16.7 ms frame.
+- Save data in `ux0:data/pokeemerald/`
+- A Vita page in **Options → DISPLAY**:
+  - **RUN BUTTON**: R or L also runs (like B, once you have the Running Shoes)
+  - **SCREEN**: FULL (stretched) or ORIGINAL (3:2, pillarboxed)
+  - **FILTER**: SHARP (nearest) or SMOOTH (linear)
+  - **VOLUME**
 
-- Repaired the portable MP2K/M4A music player and sound mixer build.
-- Added SDL2 float audio output at 42060 Hz.
-- Sanitized invalid floating-point samples independently in the M4A and CGB audio paths, eliminating loud buzzing without discarding valid audio.
-- Added output headroom and clipping protection.
-- Fixed structure and pointer conversions required by the portable audio engine.
-- Fixed portable BIOS, DMA, flash-save, trainer-card, and sound-related compilation errors.
-- Added working save-file access through `pokeemerald.sav`.
-- Added a Wine launcher for the Windows build.
-- Added native 32-bit Linux compilation and SDL2 linkage.
-- Added aspect-ratio-preserving 3:2 rendering with independently scaled background artwork and a transparent frame.
-- Added persistent display settings with automatic support for additional numbered background images.
-- Added an experimental Android SDL2/Gradle project and an ARMv7 cross-compilation pipeline.
-- Added Android rendering, frame pacing, audio output, writable save storage, and lifecycle handling.
-- Added an Android-native labeled multitouch overlay and SDL game-controller input.
-- Added launcher icons on Android and an embedded multi-resolution icon on Windows.
-- Added an experimental 2.5D voxel renderer engine for Pokémon maps (`--voxel`).
+### Controls
 
-## Controls
-
-| GBA control | Keyboard |
+| Vita | GBA |
 | --- | --- |
-| A | `Z` |
-| B | `X` |
-| Start | `Enter` |
-| Select | `Backslash` |
-| L | `A` |
-| R | `S` |
-| D-pad | Arrow keys |
-| Fast-forward | `Space` |
-| Pause | `Ctrl+P` |
-| Soft reset | `Ctrl+R` |
+| Cross / Triangle | A |
+| Circle / Square | B |
+| D-pad / left stick | D-pad |
+| L / R | L / R |
+| Start / Select | Start / Select |
 
-Windows XInput controllers are supported by the SDL2 backend. Android supports SDL-compatible gamepads, including D-pad and left analog-stick movement. Native Linux currently uses keyboard input.
+## Building
 
-## Windows Build
+These steps were tested on Ubuntu 24.04. WSL2 on Windows should work as well.
 
-The Windows target uses the 32-bit MinGW toolchain, SDL2, and ImageMagick. ImageMagick converts the PNG border assets to alpha-preserving BMP files supported by the Windows SDL2 build:
+1. Install the host tools:
 
-```sh
-make -f Makefile_pc -j4
-```
+   ```sh
+   sudo apt install build-essential libpng-dev git cmake
+   ```
 
-Place `SDL2.dll` beside `pokeemerald.exe`. On Linux, the Windows build can be launched through Wine with:
+2. Install [VitaSDK](https://vitasdk.org/) and set `VITASDK` (default `/usr/local/vitasdk`). Put `$VITASDK/bin` on your `PATH`.
 
-```sh
-./launch.sh
-```
+3. Install SDL2 for the Vita. Either use `vdpm sdl2`, or build it from source with the VitaSDK toolchain:
 
-## Linux Build
+   ```sh
+   git clone -b release-2.30.x https://github.com/libsdl-org/SDL.git && cd SDL
+   cmake -S . -B build-vita -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake \
+         -DCMAKE_INSTALL_PREFIX=$VITASDK/arm-vita-eabi -DCMAKE_BUILD_TYPE=Release
+   cmake --build build-vita -j && cmake --install build-vita
+   ```
 
-The game data contains 32-bit pointers, so the native Linux target must currently be built as a 32-bit executable. Install a multilib C toolchain plus 32-bit SDL2 and SDL2_image development files, then run:
+4. Build the game:
 
-```sh
-make -f Makefile_pc linux -j4
-./pokeemerald
-```
+   ```sh
+   ./build_vita.sh            # -> pokeemerald.vpk
+   ```
 
-Linux objects are kept separately under `build/linux`, so they do not interfere with the Windows build.
+   The script builds the host tools, generates the game's graphics, maps and music from the repository, compiles everything for the Vita and packs the `.vpk`. Optional environment variables:
 
-The resulting executable is `pokeemerald` in the repository root.
+   | Variable | Default | Meaning |
+   | --- | --- | --- |
+   | `APP_TITLE` | `pokeemerald` | Name shown under the bubble |
+   | `TITLE_ID` | `PKEM00001` | Vita title ID |
+   | `LIVEAREA_DIR` | `vita/sce_sys` | Your own `icon0.png` and `livearea/contents/*` |
+   | `JOBS` | `nproc` | Parallel jobs |
 
-## Display Settings
+5. Copy the `.vpk` to the Vita (for example with VitaShell's USB mode) and install it. The console needs HENkaku/Enso.
 
-The in-game Options menu includes a `DISPLAY` page. Settings apply immediately and are written to `pokeemerald.cfg`; Android stores the same config in the app's private storage.
+## What changed for the Vita
 
-Desktop builds support fullscreen, window size, integer scaling, VSync, border frame visibility, background selection, and volume. Android supports border frame visibility, background selection, and volume.
-
-## Border Artwork
-
-Windows, Linux, and Android use the same border assets from the repository root:
-
-- `Border.png` is the transparent frame fitted around the centered 3:2 gameplay viewport.
-- `BG.png` is the default background and scales independently to fill the complete output.
-- `BG1.png`, `BG2.png`, and subsequent sequentially numbered files add selectable backgrounds after the default `BG` entry.
-
-The background selector order is `BG`, `BG 1`, `BG 2`, and so on, followed by `OFF` for a plain black background. Numbered files must be contiguous; for example, `BG2.png` is only detected when `BG1.png` is also present.
-
-Backgrounds and the frame should use a 1280x720 canvas. Keep the frame opening centered at the same location and dimensions as `Border.png` so it remains aligned at different output aspect ratios.
-
-## Saving
-
-Save data is read from and written to:
-
-```text
-pokeemerald.sav
-```
-
-Keep this file if you clean or move the build.
-
-## Voxel Engine (Experimental)
-
-This repository includes an experimental 2.5D voxel renderer. Instead of drawing flat 2D tilemaps, the engine extrapolates Pokémon map collision and metadata into a 3D environment with seamless map connections, structure grouping, and dynamic camera cutaways.
-
-To run the game in voxel mode on Linux, pass the `--voxel` flag:
-
-```sh
-./pokeemerald --voxel
-```
-
-To enable a free-roaming 3D First-Person camera instead of the fixed isometric follow-camera, press `F7` in-game while in voxel mode. Use `W`/`A`/`S`/`D` to move and `Space`/`Shift` to ascend/descend.
-
-## Android Build
-
-The Android project targets API 36 and `armeabi-v7a`. The 32-bit ABI is required by the game's current pointer layout. Android SDK 36, NDK `26.3.11579264`, CMake 3.22.1, and a compatible JDK are required.
-
-Initialize SDL2 and apply the Android lifecycle patch once after cloning:
-
-```sh
-git submodule update --init --recursive
-git -C android/SDL2 apply ../patches/sdl2-android-lifecycle.patch
-```
-
-Set `JAVA_HOME` and `ANDROID_HOME`, then build with SDL2's Gradle wrapper:
-
-```sh
-android/SDL2/android-project/gradlew -p android :app:assembleDebug
-```
-
-Install the debug APK on a connected device with:
-
-```sh
-adb install -r android/app/build/outputs/apk/debug/app-debug.apk
-```
-
-Android saves are stored in the app's writable private storage. Windows and Linux continue to use `pokeemerald.sav` in the working directory.
-
-Android includes a labeled multitouch overlay for the D-pad, A, B, Start, Select, L, and R.
-
-## Upstream Project
-
-This repository is based on the Pokémon Emerald decompilation. The upstream project builds the following ROM:
-
-- `pokeemerald.gba`
-- SHA-1: `f3ae088181bf583e55daf962a92bb46f4f1d07b7`
-
-See [INSTALL.md](INSTALL.md) for the original decompilation setup and [pret.github.io](https://pret.github.io/) for other pret projects.
+- **`src/platform/sdl2.c`**: a `__vita__` platform branch:
+  - SDL GameController input
+  - full-screen window and fixed save/config paths
+  - CPU/GPU clock set to the maximum normal frequencies
+  - an event-driven main loop. The render thread blocks on a semaphore instead of busy-waiting, and releases the game thread before waiting for vsync, so game logic and presentation overlap.
+  - BGR555 to ARGB conversion through a lookup table
+  - a bounded audio queue
+  - opt-in frame profiling: create `ux0:data/pokeemerald/perf_on` and timings go to `perf.txt`
+- **`src/m4a.c`**: the PCM mixer runs at 800 samples per VBlank (48 kHz) on the Vita, instead of 701 (42.06 kHz), which the Vita audio hardware does not accept.
+- **Renderer**: the Vita uses `RENDERER_FAST_DRAW`, about 2.4× faster than `RENDERER_EASY_DRAW` in our measurements.
+- **`src/platform/mods/mod_manager.c`** (fixes all non-Linux builds): the RAM copies of the wild-encounter, species, move and item tables were only initialised in Linux builds. Other platforms dereferenced a NULL table when loading the first map. Found by symbolising a Vita core dump (`psp2dmp`).
+- **`src/option_menu.c` and `include/platform.h`**: the Vita settings page. Plain-text choices get the standard colour prefix, so the selected value is highlighted instead of having its letters overwritten.
+- **`build_vita.sh`, `Makefile_pc` (`vita-assets`) and `vita/sce_sys`**: the build pipeline and the original LiveArea artwork.
 
 ## Legal
 
-Pokémon and Pokémon Emerald are trademarks of Nintendo, Creatures Inc., and GAME FREAK inc. This is an unofficial fan project and is not affiliated with or endorsed by those companies.
-
-The scoped license in [LICENSE](LICENSE) applies only to original multiplatform-port modifications contributed through this fork. It does not relicense upstream code, third-party components, or copyrighted game assets.
+Pokémon and all related names are trademarks of Nintendo, Creatures Inc. and GAME FREAK inc. This is an unofficial, non-commercial fan project, and it is not affiliated with or endorsed by any of them. Please support the official releases.

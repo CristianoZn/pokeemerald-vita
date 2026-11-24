@@ -1,5 +1,7 @@
 # pokeemerald-multiplatform
 
+> **PS Vita port:** this fork adds a native PlayStation Vita build. See **[docs/VITA.md](docs/VITA.md)** for features, build instructions and technical notes.
+
 Based on the existing pokeemerald PC/SDL port work by Kurausukun, NT_x86, Normmatt, camthesaxman and other contributors. This fork focuses on multiplatform support, Android, ROM-hack importing, and experimental 2.5D rendering.
 
 The project runs the decompiled game code directly. It is not a bundled GBA emulator and does not include a commercial ROM.
@@ -11,6 +13,7 @@ The project runs the decompiled game code directly. It is not a bundled GBA emul
 | Windows | Working through the SDL2 backend | `pokeemerald.exe` |
 | Linux | Working native 32-bit SDL2 build | `pokeemerald` |
 | Android | Working experimental ARMv7 SDL2 build | `android/app/build/outputs/apk/debug/app-debug.apk` |
+| PS Vita | Native ARMv7 build, 60 fps on hardware (see [docs/VITA.md](docs/VITA.md)) | `pokeemerald.vpk` |
 | GBA ROM | Upstream target | `pokeemerald.gba` |
 
 ## Port Changes

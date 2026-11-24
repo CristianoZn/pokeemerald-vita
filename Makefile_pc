@@ -36,7 +36,7 @@ MAKER_CODE  := 01
 REVISION    := 0
 MODERN      := 1
 TARGET_PLATFORM := PLATFORM_SDL2
-TILE_RENDERER := RENDERER_EASY_DRAW
+TILE_RENDERER ?= RENDERER_EASY_DRAW
 
 SHELL := /bin/bash -o pipefail
 
@@ -149,7 +149,7 @@ infoshell = $(foreach line, $(shell $1 | sed "s/ /__SPACE__/g"), $(info $(subst 
 # Disable dependency scanning for clean/tidy/tools
 # Use a separate minimal makefile for speed
 # Since we don't need to reload most of this makefile
-ifeq (,$(filter-out all rom compare modern libagbsyscall syms,$(MAKECMDGOALS)))
+ifeq (,$(filter-out all rom compare modern libagbsyscall syms vita-assets,$(MAKECMDGOALS)))
 $(call infoshell, $(MAKE) -f make_tools.mk)
 $(call infoshell, $(MAKE) generated)
 else
@@ -158,7 +158,7 @@ endif
 
 # Build tools when building the rom
 # Disable dependency scanning for clean/tidy/tools
-ifeq (,$(filter-out all rom compare modern,$(MAKECMDGOALS)))
+ifeq (,$(filter-out all rom compare modern vita-assets,$(MAKECMDGOALS)))
 $(call infoshell, $(MAKE) tools)
 else
 NODEP := 1
@@ -202,6 +202,13 @@ OBJS_REL := $(patsubst $(OBJ_DIR)/%,%,$(OBJS))
 SUBDIRS  := $(sort $(dir $(OBJS)))
 
 $(shell mkdir -p $(SUBDIRS))
+
+# Generate every graphic, map, sound and music file the game sources include,
+# without compiling anything for the host. Used by build_vita.sh.
+ifeq ($(MAKECMDGOALS),vita-assets)
+VITA_ASSET_DEPS := $(sort $(foreach src,$(C_SRCS) $(GFLIB_SRCS),$(shell $(SCANINC) -I include -I $(TOOLS_DIR)/agbcc/include -I gflib $(src))) \
+                         $(foreach src,$(DATA_ASM_SRCS),$(shell $(SCANINC) -I include -I "" $(src))))
+endif
 
 rom: $(ROM)
 ifeq ($(COMPARE),1)
@@ -368,3 +375,10 @@ ifeq ($(NATIVE_LINUX),1)
 else
 	$(CC) $(CFLAGS) -Wl,--demangle $(OBJS) -static-libgcc -L$(SDL_DIR)/lib $(PLATFORM_INCLUDES) -lwinmm -lxinput -o $@
 endif
+
+# PS Vita: all generated inputs the game sources need (see build_vita.sh).
+.PHONY: vita-assets
+vita-assets: generated $(VITA_ASSET_DEPS) $(patsubst %.mid,%.s,$(MID_SRCS)) \
+             $(LAYOUTS_DIR)/layouts.inc $(LAYOUTS_DIR)/layouts_table.inc \
+             $(MAPS_DIR)/headers.inc $(MAPS_DIR)/groups.inc $(MAPS_DIR)/connections.inc $(MAPS_DIR)/events.inc \
+             $(MAP_CONNECTIONS) $(MAP_HEADERS) $(MAP_EVENTS)

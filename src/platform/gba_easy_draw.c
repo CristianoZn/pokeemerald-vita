@@ -898,7 +898,9 @@ void DrawFrame(uint16_t *pixels)
         if(((REG_DISPSTAT >> 8) & 0xFF) == REG_VCOUNT)
         {
             REG_DISPSTAT |= INTR_FLAG_VCOUNT;
-#ifdef __ANDROID__
+#if defined(__vita__)
+            if ((REG_DISPSTAT & DISPSTAT_VCOUNT_INTR) || (REG_IE & INTR_FLAG_VCOUNT))
+#elif defined(__ANDROID__)
             if (REG_IE & INTR_FLAG_VCOUNT)
 #else
             if (REG_DISPSTAT & DISPSTAT_VCOUNT_INTR)

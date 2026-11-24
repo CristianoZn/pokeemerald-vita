@@ -15,6 +15,12 @@
 #else
 #include <SDL2/SDL.h>
 #endif
+#ifdef __vita__
+#include <psp2/kernel/processmgr.h>
+#include <psp2/io/stat.h>
+#include <psp2/power.h>
+unsigned int sceUserMainThreadStackSize = 4 * 1024 * 1024;
+#endif
 #ifdef NATIVE_LINUX
 #include <SDL2/SDL_image.h>
 #include "voxel/voxel_renderer.h"
@@ -50,6 +56,9 @@ SDL_Texture *sdlBorderTexture;
 static u8 sBorderBackgroundCount = 1;
 SDL_AudioDeviceID sdlAudioDevice;
 SDL_sem *vBlankSemaphore;
+#ifdef __vita__
+SDL_sem *frameReadySemaphore;
+#endif
 SDL_atomic_t isFrameAvailable;
 bool speedUp = false;
 unsigned int videoScale = 1;
@@ -68,8 +77,8 @@ static char sConfigPath[1024] = "pokeemerald.cfg";
 static u8 sBorderBackground;
 static bool sHasBorderBackgroundConfig;
 static u8 sBackgroundOrderVersion;
-static u8 sPlatformSettings[PLATFORM_SETTING_COUNT] = {0, 4, 0, 1, 1, 10};
-#ifdef __ANDROID__
+static u8 sPlatformSettings[PLATFORM_SETTING_COUNT] = {0, 4, 0, 1, 1, 10, 0, 0, 0};
+#if defined(__ANDROID__) || defined(__vita__)
 static SDL_GameController *androidController;
 #endif
 
@@ -77,6 +86,41 @@ extern void AgbMain(void);
 extern void DoSoftReset(void);
 
 int DoMain(void *param);
+
+/* ---- lightweight per-frame profiling (written to perf.txt on Vita) ---- */
+static Uint64 sPerfVbl, sPerfDraw, sPerfGame, sPerfFrame, sPerfLastFrame, sPerfRelease;
+static int sPerfFrames;
+static FILE *sPerfFile;
+static double PerfMs(Uint64 t) { return (double)t * 1000.0 / (double)SDL_GetPerformanceFrequency(); }
+static void PerfFrameDone(void)
+{
+    Uint64 now = SDL_GetPerformanceCounter();
+    if (sPerfLastFrame) sPerfFrame += now - sPerfLastFrame;
+    sPerfLastFrame = now;
+    if (++sPerfFrames == 120)
+    {
+        double f = (double)sPerfFrames;
+        char line[160];
+        snprintf(line, sizeof(line), "fps=%.1f draw=%.2fms vblank=%.2fms game=%.2fms frame=%.2fms\n",
+                 1000.0 / (PerfMs(sPerfFrame) / f), PerfMs(sPerfDraw) / f, PerfMs(sPerfVbl) / f, PerfMs(sPerfGame) / f, PerfMs(sPerfFrame) / f);
+#ifdef __vita__
+        static int sPerfEnabled = -1;
+        if (sPerfEnabled < 0)
+        {
+            FILE *flag = fopen("ux0:data/pokeemerald/perf_on", "r");
+            sPerfEnabled = flag != NULL;
+            if (flag) fclose(flag);
+        }
+        if (sPerfEnabled && sPerfFile == NULL)
+            sPerfFile = fopen("ux0:data/pokeemerald/perf.txt", "w");
+        if (sPerfFile) { fputs(line, sPerfFile); fflush(sPerfFile); }
+#else
+        if (getenv("PKEM_PERF")) fputs(line, stderr);
+#endif
+        sPerfVbl = sPerfDraw = sPerfGame = sPerfFrame = 0;
+        sPerfFrames = 0;
+    }
+}
 void ProcessEvents(void);
 void VDraw(SDL_Texture *texture);
 
@@ -124,8 +168,8 @@ int main(int argc, char **argv)
 #endif
     ModManager_Init();
     if(SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO
-#ifdef __ANDROID__
-                | SDL_INIT_GAMECONTROLLER
+#if defined(__ANDROID__) || defined(__vita__)
+                | SDL_INIT_GAMECONTROLLER | SDL_INIT_JOYSTICK
 #endif
                 ) < 0)
     {
@@ -133,7 +177,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__vita__)
     for (int i = 0; i < SDL_NumJoysticks() && androidController == NULL; i++)
     {
         if (SDL_IsGameController(i))
@@ -149,6 +193,14 @@ int main(int argc, char **argv)
         SDL_snprintf(sConfigPath, sizeof(sConfigPath), "%spokeemerald.cfg", prefPath);
         SDL_free(prefPath);
     }
+#endif
+#ifdef __vita__
+    scePowerSetArmClockFrequency(444);
+    scePowerSetBusClockFrequency(222);
+    scePowerSetGpuClockFrequency(222);
+    sceIoMkdir("ux0:data/pokeemerald", 0777);
+    SDL_snprintf(sSavePath, sizeof(sSavePath), "ux0:data/pokeemerald/pokeemerald.sav");
+    SDL_snprintf(sConfigPath, sizeof(sConfigPath), "ux0:data/pokeemerald/pokeemerald.cfg");
 #endif
     ReadSaveFile(sSavePath);
     ReadConfigFile();
@@ -168,6 +220,8 @@ int main(int argc, char **argv)
     }
 #endif
     sdlWindow = SDL_CreateWindow("Pokemon Emerald", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, 1280, 720, windowFlags);
+#elif defined(__vita__)
+    sdlWindow = SDL_CreateWindow("pokeemerald", 0, 0, 960, 544, SDL_WINDOW_SHOWN | SDL_WINDOW_FULLSCREEN);
 #else
     sdlWindow = SDL_CreateWindow("pokeemerald", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, DISPLAY_WIDTH * videoScale, DISPLAY_HEIGHT * videoScale, SDL_WINDOW_SHOWN | SDL_WINDOW_RESIZABLE);
 #endif
@@ -292,6 +346,10 @@ int main(int argc, char **argv)
             SDL_FreeSurface(borderSurface);
         }
     }
+#elif defined(__vita__)
+    /* Fullscreen: stretch 240x160 to the whole 960x544 panel (4x wide, 3.4x tall). */
+    if (sdlRenderer != NULL)
+        SDL_RenderSetLogicalSize(sdlRenderer, 0, 0);
 #else
     if (sdlRenderer != NULL)
     {
@@ -319,11 +377,18 @@ int main(int argc, char **argv)
 
     isFrameAvailable.value = 0;
     vBlankSemaphore = SDL_CreateSemaphore(0);
+#ifdef __vita__
+    frameReadySemaphore = SDL_CreateSemaphore(0);
+#endif
 
     SDL_AudioSpec want;
 
     SDL_memset(&want, 0, sizeof(want)); /* or SDL_zero(want) */
+#ifdef __vita__
+    want.freq = 48000; /* native rate: the mixer produces 800 samples per frame */
+#else
     want.freq = 42060;
+#endif
     want.format = AUDIO_F32;
     want.channels = 2;
     want.samples = 1024;
@@ -347,6 +412,9 @@ int main(int argc, char **argv)
         REG_VCOUNT = 161;
 #endif
 #endif
+#ifdef __vita__
+    SDL_SetHint(SDL_HINT_THREAD_STACK_SIZE, "4194304");
+#endif
     mainLoopThread = SDL_CreateThread(DoMain, "AgbMain", NULL);
 
     double accumulator = 0.0;
@@ -355,6 +423,46 @@ int main(int argc, char **argv)
     internalClock.status = SIIRTCINFO_24HOUR;
     UpdateInternalClock();
 
+#ifdef __vita__
+    /* Event-driven loop paced by the display's vsync: no busy waiting, and the
+       game thread computes the next frame while this thread waits for vsync. */
+    while (isRunning)
+    {
+        ProcessEvents();
+        if (SDL_SemWaitTimeout(frameReadySemaphore, 100) != 0)
+            continue;
+
+        VDraw(sdlTexture);
+        SDL_AtomicSet(&isFrameAvailable, 0);
+
+        REG_DISPSTAT |= INTR_FLAG_VBLANK;
+        RunDMAs(DMA_HBLANK);
+        if ((REG_DISPSTAT & DISPSTAT_VBLANK_INTR) || (REG_IE & INTR_FLAG_VBLANK))
+            { Uint64 pv = SDL_GetPerformanceCounter(); gIntrTable[4](); sPerfVbl += SDL_GetPerformanceCounter() - pv; }
+        REG_DISPSTAT &= ~INTR_FLAG_VBLANK;
+
+        SDL_SemPost(vBlankSemaphore);
+
+        static int sAppliedFilter = -1;
+        if (sAppliedFilter != sPlatformSettings[PLATFORM_SETTING_FILTER])
+        {
+            sAppliedFilter = sPlatformSettings[PLATFORM_SETTING_FILTER];
+            SDL_SetTextureScaleMode(sdlTexture, sAppliedFilter ? SDL_ScaleModeLinear : SDL_ScaleModeNearest);
+        }
+        SDL_RenderClear(sdlRenderer);
+        if (sPlatformSettings[PLATFORM_SETTING_SCREEN_MODE])
+        {
+            /* Original 3:2 aspect: full height (544), 816 wide, centred. */
+            SDL_Rect dst = {(960 - 816) / 2, 0, 816, 544};
+            SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, &dst);
+        }
+        else
+            SDL_RenderCopy(sdlRenderer, sdlTexture, NULL, NULL);
+        SDL_RenderPresent(sdlRenderer);
+        PerfFrameDone();
+    }
+    if (0)
+#endif
     while (isRunning)
     {
         ProcessEvents();
@@ -438,7 +546,9 @@ int main(int argc, char **argv)
 
                     RunDMAs(DMA_HBLANK);
 
-#ifdef __ANDROID__
+#if defined(__vita__)
+                    if ((REG_DISPSTAT & DISPSTAT_VBLANK_INTR) || (REG_IE & INTR_FLAG_VBLANK))
+#elif defined(__ANDROID__)
                     if (REG_IE & INTR_FLAG_VBLANK)
 #else
                     if (REG_DISPSTAT & DISPSTAT_VBLANK_INTR)
@@ -449,7 +559,7 @@ int main(int argc, char **argv)
                             if (sVBlankPrints % 30 == 0) printf("[DoMain] Executing VBlankIntr, REG_DISPSTAT=%04x\n", REG_DISPSTAT);
                             sVBlankPrints++;
                         }
-                        gIntrTable[4]();
+                        { Uint64 pv = SDL_GetPerformanceCounter(); gIntrTable[4](); sPerfVbl += SDL_GetPerformanceCounter() - pv; }
                     }
                     else
                     {
@@ -462,6 +572,7 @@ int main(int argc, char **argv)
                     REG_DISPSTAT &= ~INTR_FLAG_VBLANK;
 
                     SDL_SemPost(vBlankSemaphore);
+                    PerfFrameDone();
 
                     accumulator -= dt;
                 }
@@ -492,6 +603,10 @@ int main(int argc, char **argv)
     }
 #endif
     SDL_DestroyWindow(sdlWindow);
+#ifdef __vita__
+    SDL_Quit();
+    sceKernelExitProcess(0);
+#endif
     ModManager_Shutdown();
     ModManager_Shutdown();
     SDL_Quit();
@@ -560,6 +675,12 @@ static void ReadConfigFile(void)
             sPlatformSettings[PLATFORM_SETTING_BORDER] = value != 0;
         else if (sscanf(line, "volume=%u", &value) == 1 && value <= 10)
             sPlatformSettings[PLATFORM_SETTING_VOLUME] = value;
+        else if (sscanf(line, "runButton=%u", &value) == 1)
+            sPlatformSettings[PLATFORM_SETTING_RUN_BUTTON] = value != 0;
+        else if (sscanf(line, "screenMode=%u", &value) == 1)
+            sPlatformSettings[PLATFORM_SETTING_SCREEN_MODE] = value != 0;
+        else if (sscanf(line, "filter=%u", &value) == 1)
+            sPlatformSettings[PLATFORM_SETTING_FILTER] = value != 0;
     }
     fclose(configFile);
 }
@@ -578,6 +699,9 @@ static void StoreConfigFile(void)
     fprintf(configFile, "vsync=%u\n", sPlatformSettings[PLATFORM_SETTING_VSYNC]);
     fprintf(configFile, "border=%u\n", sPlatformSettings[PLATFORM_SETTING_BORDER]);
     fprintf(configFile, "volume=%u\n", sPlatformSettings[PLATFORM_SETTING_VOLUME]);
+    fprintf(configFile, "runButton=%u\n", sPlatformSettings[PLATFORM_SETTING_RUN_BUTTON]);
+    fprintf(configFile, "screenMode=%u\n", sPlatformSettings[PLATFORM_SETTING_SCREEN_MODE]);
+    fprintf(configFile, "filter=%u\n", sPlatformSettings[PLATFORM_SETTING_FILTER]);
     fclose(configFile);
 }
 
@@ -643,6 +767,11 @@ void Platform_QueueAudio(float *audioBuffer, s32 samplesPerFrame)
         float volume = sPlatformSettings[PLATFORM_SETTING_VOLUME] / 10.0f;
         for (int i = 0; i < floatCount; i++)
             adjustedAudio[i] = audioBuffer[i] * volume;
+#ifdef __vita__
+        /* Keep latency bounded: if more than ~6 frames are already queued, drop this one. */
+        if (SDL_GetQueuedAudioSize(sdlAudioDevice) > (Uint32)samplesPerFrame * 6)
+            return;
+#endif
         if (SDL_QueueAudio(sdlAudioDevice, adjustedAudio, samplesPerFrame) < 0)
             SDL_Log("Failed to queue audio: %s", SDL_GetError());
     }
@@ -996,6 +1125,32 @@ static u16 ControllerButtonMask(Uint8 button)
 }
 #endif
 
+#ifdef __vita__
+static u16 controllerKeys;
+static u16 controllerAxisKeys;
+static Sint16 controllerAxisX;
+static Sint16 controllerAxisY;
+static u16 ControllerButtonMask(Uint8 button)
+{
+    switch (button)
+    {
+    case SDL_CONTROLLER_BUTTON_A:             return A_BUTTON;      /* Cross  */
+    case SDL_CONTROLLER_BUTTON_B:             return B_BUTTON;      /* Circle */
+    case SDL_CONTROLLER_BUTTON_X:             return B_BUTTON;      /* Square = B too */
+    case SDL_CONTROLLER_BUTTON_Y:             return A_BUTTON;      /* Triangle = A too */
+    case SDL_CONTROLLER_BUTTON_BACK:          return SELECT_BUTTON;
+    case SDL_CONTROLLER_BUTTON_START:         return START_BUTTON;
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:  return L_BUTTON;
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: return R_BUTTON;
+    case SDL_CONTROLLER_BUTTON_DPAD_UP:       return DPAD_UP;
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN:     return DPAD_DOWN;
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT:     return DPAD_LEFT;
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:    return DPAD_RIGHT;
+    default:                                  return 0;
+    }
+}
+#endif
+
 void ProcessEvents(void)
 {
     SDL_Event event;
@@ -1007,7 +1162,7 @@ void ProcessEvents(void)
         case SDL_QUIT:
             isRunning = false;
             break;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__vita__)
         case SDL_CONTROLLERDEVICEADDED:
             if (androidController == NULL && SDL_IsGameController(event.cdevice.which))
                 androidController = SDL_GameControllerOpen(event.cdevice.which);
@@ -1191,7 +1346,7 @@ u16 Platform_GetKeyInput(void)
 #ifdef _WIN32
     u16 gamepadKeys = GetXInputKeys();
     return gamepadKeys | keyboardKeys;
-#elif defined(__ANDROID__)
+#elif defined(__ANDROID__) || defined(__vita__)
     return keyboardKeys | controllerKeys | controllerAxisKeys;
 #endif
 
@@ -1206,18 +1361,27 @@ void VDraw(SDL_Texture *texture)
     static int sClassicFrames = 0;
     sClassicFrames++;
     memset(gbaImage, 0, sizeof(gbaImage));
+    Uint64 perfT0 = SDL_GetPerformanceCounter();
     DrawFrame(gbaImage);
+    sPerfDraw += SDL_GetPerformanceCounter() - perfT0;
     if (sClassicFrames == 900) {
         printf("[Classic2D] frame 900, p[100]=%04x\n", gbaImage[100]);
     }
-    for (int i = 0; i < DISPLAY_WIDTH * DISPLAY_HEIGHT; i++)
+    /* BGR555 -> ARGB8888 through a lookup table (no per-pixel math). */
+    static uint32_t *sColorLut = NULL;
+    if (sColorLut == NULL)
     {
-        uint16_t color = gbaImage[i];
-        uint32_t r = (color & 0x1F) * 255 / 31;
-        uint32_t g = ((color >> 5) & 0x1F) * 255 / 31;
-        uint32_t b = ((color >> 10) & 0x1F) * 255 / 31;
-        image[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+        sColorLut = malloc(0x8000 * sizeof(uint32_t));
+        for (uint32_t c = 0; c < 0x8000; c++)
+        {
+            uint32_t r = (c & 0x1F) * 255 / 31;
+            uint32_t g = ((c >> 5) & 0x1F) * 255 / 31;
+            uint32_t b = ((c >> 10) & 0x1F) * 255 / 31;
+            sColorLut[c] = 0xFF000000 | (r << 16) | (g << 8) | b;
+        }
     }
+    for (int i = 0; i < DISPLAY_WIDTH * DISPLAY_HEIGHT; i++)
+        image[i] = sColorLut[gbaImage[i] & 0x7FFF];
     SDL_UpdateTexture(texture, NULL, image, DISPLAY_WIDTH * sizeof(Uint32));
     REG_VCOUNT = 161; // prep for being in VBlank period
 }
@@ -1230,8 +1394,13 @@ int DoMain(void *data)
 
 void VBlankIntrWait(void)
 {
+    if (sPerfRelease) sPerfGame += SDL_GetPerformanceCounter() - sPerfRelease;
     SDL_AtomicSet(&isFrameAvailable, 1);
+#ifdef __vita__
+    SDL_SemPost(frameReadySemaphore);
+#endif
     SDL_SemWait(vBlankSemaphore);
+    sPerfRelease = SDL_GetPerformanceCounter();
 }
 
 u8 BinToBcd(u8 bin)

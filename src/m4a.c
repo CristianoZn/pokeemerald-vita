@@ -433,7 +433,11 @@ void SampleFreqSet(u32 freq)
 #ifndef PORTABLE
     soundInfo->pcmSamplesPerVBlank = gPcmSamplesPerVBlankTable[freq - 1];
 #else
+#ifdef __vita__
+    soundInfo->pcmSamplesPerVBlank = 800; /* 48000 Hz at 60 fps */
+#else
     soundInfo->pcmSamplesPerVBlank = 701;
+#endif
 #endif
     soundInfo->pcmDmaPeriod = PCM_DMA_BUF_SIZE / soundInfo->pcmSamplesPerVBlank;
 

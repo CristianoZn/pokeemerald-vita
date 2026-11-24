@@ -1,4 +1,7 @@
 #include "global.h"
+#ifdef PLATFORM_SDL2
+#include "platform.h"
+#endif
 #include "main.h"
 #include "bike.h"
 #include "event_data.h"
@@ -651,7 +654,15 @@ static void PlayerNotOnBikeMoving(u8 direction, u16 heldKeys)
         return;
     }
 
-    if (!(gPlayerAvatar.flags & PLAYER_AVATAR_FLAG_UNDERWATER) && (heldKeys & B_BUTTON) && FlagGet(FLAG_SYS_B_DASH)
+#ifdef __vita__
+    /* Vita: R (or L, chosen in Options > DISPLAY) runs just like B,
+       once the player has the Running Shoes. */
+    u16 runShoulder = Platform_GetSetting(PLATFORM_SETTING_RUN_BUTTON) ? L_BUTTON : R_BUTTON;
+    bool8 wantsRun = (heldKeys & (B_BUTTON | runShoulder)) && FlagGet(FLAG_SYS_B_DASH);
+#else
+    bool8 wantsRun = (heldKeys & B_BUTTON) && FlagGet(FLAG_SYS_B_DASH);
+#endif
+    if (!(gPlayerAvatar.flags & PLAYER_AVATAR_FLAG_UNDERWATER) && wantsRun
      && IsRunningDisallowed(gObjectEvents[gPlayerAvatar.objectEventId].currentMetatileBehavior) == 0)
     {
         PlayerRun(direction);

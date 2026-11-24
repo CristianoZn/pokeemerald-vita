@@ -20,6 +20,9 @@ enum PlatformSetting
     PLATFORM_SETTING_VSYNC,
     PLATFORM_SETTING_BORDER,
     PLATFORM_SETTING_VOLUME,
+    PLATFORM_SETTING_RUN_BUTTON, /* 0 = hold R to run, 1 = hold L to run */
+    PLATFORM_SETTING_SCREEN_MODE, /* 0 = full screen (stretched), 1 = original 3:2 */
+    PLATFORM_SETTING_FILTER,      /* 0 = sharp (nearest), 1 = smooth (linear) */
     PLATFORM_SETTING_COUNT,
 };
 

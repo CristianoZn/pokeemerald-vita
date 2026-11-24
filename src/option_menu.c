@@ -32,6 +32,10 @@
 #define tVSync data[12]
 #define tBorderFrame data[13]
 #define tVolume data[14]
+#define tRunButton data[15]
+/* Vita-only settings reuse task slots that the desktop-only options use */
+#define tScreenMode data[9]
+#define tFilter data[10]
 
 #define OPTION_ROW_HEIGHT 14
 
@@ -64,14 +68,20 @@ enum
 
 enum
 {
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__vita__)
     DISPLAY_FULLSCREEN,
     DISPLAY_WINDOW_SCALE,
     DISPLAY_INTEGER_SCALE,
     DISPLAY_VSYNC,
 #endif
+#ifdef __vita__
+    DISPLAY_RUN_BUTTON,
+    DISPLAY_SCREEN_MODE,
+    DISPLAY_FILTER,
+#else
     DISPLAY_BORDER_FRAME,
     DISPLAY_BACKGROUND,
+#endif
     DISPLAY_VOLUME,
     DISPLAY_BACK,
     DISPLAY_COUNT,
@@ -109,6 +119,18 @@ static void DrawOptionMenuTexts(void);
 static void DrawBgWindowFrames(void);
 
 EWRAM_DATA static bool8 sArrowPressed = FALSE;
+
+#ifdef __vita__
+static const u8 sText_RunButton[] = _("RUN BUTTON");
+static const u8 sText_RunButtonR[] = _("R");
+static const u8 sText_RunButtonL[] = _("L");
+static const u8 sText_Screen[] = _("SCREEN");
+static const u8 sText_ScreenFull[] = _("FULL");
+static const u8 sText_ScreenOriginal[] = _("ORIGINAL");
+static const u8 sText_Filter[] = _("FILTER");
+static const u8 sText_FilterSharp[] = _("SHARP");
+static const u8 sText_FilterSmooth[] = _("SMOOTH");
+#endif
 
 static const u16 sOptionMenuText_Pal[] = INCBIN_U16("graphics/interface/option_menu_text.gbapal");
 // note: this is only used in the Japanese release
@@ -283,6 +305,11 @@ void CB2_InitOptionMenu(void)
         gTasks[taskId].tVSync = Platform_GetSetting(PLATFORM_SETTING_VSYNC);
         gTasks[taskId].tBorderFrame = Platform_GetSetting(PLATFORM_SETTING_BORDER);
         gTasks[taskId].tVolume = Platform_GetSetting(PLATFORM_SETTING_VOLUME);
+        gTasks[taskId].tRunButton = Platform_GetSetting(PLATFORM_SETTING_RUN_BUTTON);
+#ifdef __vita__
+        gTasks[taskId].tScreenMode = Platform_GetSetting(PLATFORM_SETTING_SCREEN_MODE);
+        gTasks[taskId].tFilter = Platform_GetSetting(PLATFORM_SETTING_FILTER);
+#endif
 #else
         gTasks[taskId].tWindowScale = 4;
         gTasks[taskId].tBorderFrame = 1;
@@ -772,7 +799,7 @@ static void DrawDisplaySettings(u8 taskId)
     u8 row = 0;
 
     FillWindowPixelBuffer(WIN_OPTIONS, PIXEL_FILL(1));
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__vita__)
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, gText_Fullscreen, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
     DrawDisplaySettingChoice(row++, gTasks[taskId].tFullscreen ? gText_BattleSceneOn : gText_BattleSceneOff);
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, gText_WindowScale, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
@@ -782,11 +809,20 @@ static void DrawDisplaySettings(u8 taskId)
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, gText_VSync, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
     DrawDisplaySettingChoice(row++, gTasks[taskId].tVSync ? gText_BattleSceneOn : gText_BattleSceneOff);
 #endif
+#ifdef __vita__
+    AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, sText_RunButton, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
+    DrawDisplaySettingChoice(row++, gTasks[taskId].tRunButton ? sText_RunButtonL : sText_RunButtonR);
+    AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, sText_Screen, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
+    DrawDisplaySettingChoice(row++, gTasks[taskId].tScreenMode ? sText_ScreenOriginal : sText_ScreenFull);
+    AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, sText_Filter, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
+    DrawDisplaySettingChoice(row++, gTasks[taskId].tFilter ? sText_FilterSmooth : sText_FilterSharp);
+#else
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, gText_BorderFrame, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
     DrawDisplaySettingChoice(row++, gTasks[taskId].tBorderFrame ? gText_BattleSceneOn : gText_BattleSceneOff);
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, gText_BorderBackground, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
     BorderBackground_DrawChoices(gTasks[taskId].tBorderBackground);
     row++;
+#endif
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, gText_Volume, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
     DrawDisplayNumberChoice(row++, gTasks[taskId].tVolume * 10, TRUE);
     AddTextPrinterParameterized(WIN_OPTIONS, FONT_NORMAL, gText_Back, 8, row * OPTION_ROW_HEIGHT + 1, TEXT_SKIP_DRAW, NULL);
@@ -812,7 +848,7 @@ static void ProcessDisplaySettingsInput(u8 taskId)
         bool8 right = JOY_NEW(DPAD_RIGHT);
         switch (selection)
         {
-#ifndef __ANDROID__
+#if !defined(__ANDROID__) && !defined(__vita__)
         case DISPLAY_FULLSCREEN:
             gTasks[taskId].tFullscreen ^= 1;
             Platform_SetSetting(PLATFORM_SETTING_FULLSCREEN, gTasks[taskId].tFullscreen);
@@ -833,6 +869,20 @@ static void ProcessDisplaySettingsInput(u8 taskId)
             Platform_SetSetting(PLATFORM_SETTING_VSYNC, gTasks[taskId].tVSync);
             break;
 #endif
+#ifdef __vita__
+        case DISPLAY_RUN_BUTTON:
+            gTasks[taskId].tRunButton ^= 1;
+            Platform_SetSetting(PLATFORM_SETTING_RUN_BUTTON, gTasks[taskId].tRunButton);
+            break;
+        case DISPLAY_SCREEN_MODE:
+            gTasks[taskId].tScreenMode ^= 1;
+            Platform_SetSetting(PLATFORM_SETTING_SCREEN_MODE, gTasks[taskId].tScreenMode);
+            break;
+        case DISPLAY_FILTER:
+            gTasks[taskId].tFilter ^= 1;
+            Platform_SetSetting(PLATFORM_SETTING_FILTER, gTasks[taskId].tFilter);
+            break;
+#else
         case DISPLAY_BORDER_FRAME:
             gTasks[taskId].tBorderFrame ^= 1;
 #ifdef PLATFORM_SDL2
@@ -844,6 +894,7 @@ static void ProcessDisplaySettingsInput(u8 taskId)
             gSaveBlock2Ptr->optionsBorderBackground = gTasks[taskId].tBorderBackground;
             SetBorderBackground(gTasks[taskId].tBorderBackground);
             break;
+#endif
         case DISPLAY_VOLUME:
             if (right)
                 gTasks[taskId].tVolume = gTasks[taskId].tVolume == 10 ? 0 : gTasks[taskId].tVolume + 1;
@@ -873,6 +924,7 @@ static void ProcessDisplaySettingsInput(u8 taskId)
 
 static void BorderBackground_DrawChoices(u8 selection)
 {
+#ifndef __vita__
     u8 text[16];
     u8 i;
 
@@ -894,6 +946,7 @@ static void BorderBackground_DrawChoices(u8 selection)
     }
     text[i] = EOS;
     DrawDisplaySettingChoice(DISPLAY_BACKGROUND, text);
+#endif
 }
 
 static void DrawHeaderText(void)

@@ -473,7 +473,20 @@ static void DrawOptionMenuChoice(const u8 *text, u8 x, u8 y, u8 style)
     u8 dst[16];
     u16 i;
 
-    for (i = 0; *text != EOS && i < ARRAY_COUNT(dst) - 1; i++)
+    i = 0;
+    // Choice strings normally start with {COLOR GREEN}{SHADOW LIGHT_GREEN};
+    // the ones added for the port (Vita settings) are plain text, so give
+    // them the same prefix instead of patching letters as colours.
+    if (!(text[0] == EXT_CTRL_CODE_BEGIN && text[1] == EXT_CTRL_CODE_COLOR))
+    {
+        dst[i++] = EXT_CTRL_CODE_BEGIN;
+        dst[i++] = EXT_CTRL_CODE_COLOR;
+        dst[i++] = TEXT_COLOR_GREEN;
+        dst[i++] = EXT_CTRL_CODE_BEGIN;
+        dst[i++] = EXT_CTRL_CODE_SHADOW;
+        dst[i++] = TEXT_COLOR_LIGHT_GREEN;
+    }
+    for (; *text != EOS && i < ARRAY_COUNT(dst) - 1; i++)
         dst[i] = *(text++);
 
     if (style != 0)
